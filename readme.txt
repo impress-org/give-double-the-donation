@@ -1,5 +1,5 @@
 === Give - Double the Donation ===
-Contributors: givewp, dlocc, webdevmattcrom, jason_the_adams
+Contributors: givewp, dlocc, jason_the_adams
 Donate link: https://givewp.com/
 Tags: givewp, double the donation, employer matching, company matching donation, employer matching donations
 Requires at least: 6.6
