@@ -70,30 +70,38 @@ Your company will get an email and you will as well with next steps to follow. I
 
 == Changelog ==
 
-= 2.1.2: January 7th, 2026 =
-* Fix: Resolved issues with inconsistent donation amounts and missing donation records
+= [2.1.2] 2026-01-07 =
+
+* Fix - Resolved issues with inconsistent donation amounts and missing donation records
 
 
-= 2.1.1: July 28th, 2025 =
-* Fix: Resolved an issue that was preventing the donation form to submit
+= [2.1.1] 2025-07-28 =
 
-= 2.1.0: July 23rd, 2025 =
-* New: Added compatibility with recurring donations
-* New: Added additional company match field to the donation confirmation page
+* Fix - Resolved an issue that was preventing the donation form to submit
 
-= 2.0.2: December 12th, 2024 =
-* Fix: Resolved an issue where the company ID was not being sent to 360MatchPro
+= [2.1.0] 2025-07-23 =
 
-= 2.0.1: September 4th, 2024 =
-* Fix: Added the “Select a different company” text back to the company selector, which appears when a company has already been selected.
+* New - Added compatibility with recurring donations
+* New - Added additional company match field to the donation confirmation page
 
-= 2.0.0: April 16th, 2024 =
-* New: Added compatibility with the GiveWP visual form builder
+= [2.0.2] 2024-12-12 =
 
-= 1.0.1: September 8th, 2022 =
-* Fix: resolved a periodic issue where the donation fields would appear twice in a form
+* Fix - Resolved an issue where the company ID was not being sent to 360MatchPro
 
-= 1.0.0: November 5, 2020 =
+= [2.0.1] 2024-09-04 =
+
+* Fix - Added the “Select a different company” text back to the company selector, which appears when a company has already been selected.
+
+= [2.0.0] 2024-04-16 =
+
+* New - Added compatibility with the GiveWP visual form builder
+
+= [1.0.1] 2022-09-08 =
+
+* Fix - resolved a periodic issue where the donation fields would appear twice in a form
+
+= [1.0.0] 2020-11-05 =
+
 * Initial plugin release. Yippee!
 * Settings panel
 * Per-form settings
