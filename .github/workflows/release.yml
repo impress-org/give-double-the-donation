@@ -1,17 +1,182 @@
-name: Release to WordPress.org
+name: Release to WordPress.org from the release dashboard
+
+# Releases Give - Double the Donation to WordPress.org in one run: merges the release branch into
+# master and master back into develop, runs the same build and deploy steps as
+# deploy-on-github-release.yml (composer and npm build, changelog.txt from readme.txt, deploy to the
+# give-double-the-donation SVN repository), publishes the GitHub release for the version at the merged
+# commit with give-double-the-donation.zip attached, and announces it on Slack.
+#
+# The shared workflows of impress-org/givewp-github-actions deploy to GiveWP.com, not to WordPress.org,
+# so the steps are in this file. The merges and the release run through the release-merge and
+# release-publish actions of stellarwp/plugin-toolbox, the same ones Give core's
+# release-dashboard-deploy.yml and the shared GiveWP.com deploy run.
+#
+# The release is published after the deploy, so the release is only public once the zip is on it and a
+# failed build or deploy leaves no release behind. A branch that already holds the release merges as a
+# no-op and an existing release is skipped, so a run can be repeated after a late failure. A merge
+# conflict fails the run before anything is published, with a MERGE_CONFLICT line the dashboard reads;
+# resolve it on the branch named, push, and run the step again.
+#
+# Run it by hand on the release branch (the first step refuses a run started elsewhere):
+#   gh workflow run release.yml --ref release/2.1.3 -f branch=release/2.1.3 -f version=2.1.3
+#
+# The NX1 release dashboard starts it the same way for the deploy step of a release, sending `branch`
+# and `version`. release.yml is the file the dashboard dispatches for that step by default.
+#
+# deploy-on-github-release.yml deploys a release that was published on GitHub's Releases page instead.
+# A release this workflow publishes does not start it: GitHub does not run workflows for events caused
+# by a workflow's own GITHUB_TOKEN, so a release is never deployed twice.
 
 on:
-    release:
-        types: [ released ]
+    workflow_dispatch:
+        inputs:
+            branch:
+                description: 'Release branch to merge, e.g. release/2.1.3'
+                required: true
+                type: string
+            version:
+                description: 'Version being released, e.g. 2.1.3. Becomes the tag and the title of the GitHub release'
+                required: true
+                type: string
+
+# One deploy at a time, shared with deploy-on-github-release.yml: both write to the same WordPress.org
+# SVN repository, and two releases prepared with the same version would otherwise merge side by side.
+# Run one after the other, the second finds the tag published and the release-merge action refuses it
+# before merging.
+# GitHub keeps one pending run per group and cancels an older pending run when a third arrives;
+# `queue: max` would keep them all, once actionlint accepts the key (rhysd/actionlint#654).
+concurrency:
+    group: deploy-wordpress-org
+    cancel-in-progress: false
+
+permissions:
+    contents: read
 
 jobs:
-    build:
-        uses: impress-org/givewp-github-actions/.github/workflows/wp-org-release.yml@master
-        with:
-            wp_org_slug: give-double-the-donation
-            zip_name: give-double-the-donation
-            text_domain: give-double-the-donation
-        secrets:
-            SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
-            SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
-            SLACK_ANNOUNCEMENT_WEBHOOK: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
+    release:
+        name: Merge, Build & Release to WordPress.org
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+        permissions:
+            contents: write # release-merge writes the merges, release-publish creates the release
+        steps:
+            # The run has to be on the release branch it merges, as the dashboard starts it: the commit the
+            # run was started on is the one the release-merge action is told to merge.
+            -   name: Check that the run is on the release branch it merges
+                env:
+                    BRANCH: ${{ inputs.branch }}
+                run: |
+                    if [ "$BRANCH" != "$GITHUB_REF_NAME" ]; then
+                        echo "::error::This run is on '$GITHUB_REF_NAME' but was asked to release '$BRANCH'. Start it on the release branch (the dashboard does; by hand, pass --ref)."
+                        exit 1
+                    fi
+
+            # The merges go through the GitHub API, so no checkout is needed before this step. Pinned to the
+            # plugin-toolbox main commit that Give core's release-dashboard-deploy.yml uses. Switch to @v1
+            # once plugin-toolbox publishes a release.
+            -   name: Merge the release into master and master back into develop
+                id: merge
+                uses: stellarwp/plugin-toolbox/.github/actions/release-merge@c71c3832596c732ef5021c0183b1d65139aacb29
+                with:
+                    branch: ${{ inputs.branch }}
+                    # The commit the run was started on: a push to the branch after the dispatch is refused
+                    # rather than merged unreviewed.
+                    head: ${{ github.sha }}
+                    version: ${{ inputs.version }}
+                    base-branch: master
+
+            # The merged commit on master, the one the release is published at: everything below builds
+            # the release from it.
+            -   name: Checkout code
+                uses: actions/checkout@v7
+                with:
+                    ref: ${{ steps.merge.outputs.base-sha }}
+                    # Nothing below needs git credentials; the third-party actions find none in .git/config.
+                    persist-credentials: false
+
+            # The build steps are the ones wp-org-release.yml runs for deploy-on-github-release.yml.
+            -   name: Set up PHP
+                uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+                with:
+                    php-version: '7.4'
+                    coverage: none
+                env:
+                    use_builds_cache: true
+
+            -   name: Install composer dependencies
+                uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+                with:
+                    composer-options: --no-dev
+
+            -   uses: actions/setup-node@v7
+                with:
+                    node-version: '18'
+
+            -   name: Install npm dependencies & build assets for production
+                run: |
+                    npm ci
+                    npm run build
+
+            -   name: Generate changelog.txt from readme.txt
+                uses: impress-org/givewp-github-actions/.github/actions/generate-changelog@master
+
+            # Unlike deploy-on-github-release.yml, this run is not on a tag: without VERSION the action reads
+            # GITHUB_REF, here refs/heads/release/2.1.3, as the version, and the SVN tag copy fails on it.
+            # The version is the one release-merge validated, not the raw input.
+            -   name: WordPress Plugin Deploy
+                id: deploy
+                uses: 10up/action-wordpress-plugin-deploy@stable
+                with:
+                    generate-zip: true
+                env:
+                    SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+                    SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+                    SLUG: give-double-the-donation
+                    VERSION: ${{ steps.merge.outputs.version }}
+
+            # The GitHub release, at the commit the merge left master on, titled with the version, with
+            # GitHub's generated notes and the zip the deploy built attached. Published after the deploy, so
+            # a failed build or deploy leaves no release; a version already published is skipped, so a run
+            # can be repeated. The zip is named give-double-the-donation.zip, as deploy-on-github-release.yml
+            # names its release asset.
+            -   name: Publish the GitHub release
+                id: publish
+                uses: stellarwp/plugin-toolbox/.github/actions/release-publish@c71c3832596c732ef5021c0183b1d65139aacb29
+                with:
+                    version: ${{ steps.merge.outputs.version }}
+                    target: ${{ steps.merge.outputs.base-sha }}
+                    files: |
+                        give-double-the-donation.zip
+
+            # The same announcement as wp-org-release.yml. The release name and notes come from the release
+            # just published, read back with `gh release view`, since no release event carries them here.
+            # Not repeated on a retry of a published version: the release was announced when it went out.
+            -   name: Build the release announcement
+                id: announcement
+                if: steps.merge.outputs.already-published == 'no'
+                env:
+                    GH_TOKEN: ${{ github.token }}
+                    GH_REPO: ${{ github.repository }}
+                    REPO: ${{ github.event.repository.name }}
+                    VERSION: ${{ steps.merge.outputs.version }}
+                    URL: ${{ steps.publish.outputs.release-url }}
+                run: |
+                    name=$(gh release view "$VERSION" --json name --jq .name)
+                    body=$(gh release view "$VERSION" --json body --jq .body)
+
+                    # A random delimiter stops a release body that happens to contain the terminator from
+                    # closing the heredoc early and writing step outputs of its own.
+                    delimiter=$(openssl rand -hex 16)
+
+                    {
+                        echo "text<<${delimiter}"
+                        printf "*%s %s has just been released! 🎉* \n\n Here's what's new: \n\n %s \n\n <%s|Link to Release>\n" \
+                            "$REPO" "$name" "$body" "$URL"
+                        echo "${delimiter}"
+                    } >> "$GITHUB_OUTPUT"
+
+            -   name: Slack Notification
+                if: steps.merge.outputs.already-published == 'no'
+                uses: someimportantcompany/github-actions-slack-message@v1
+                with:
+                    webhook-url: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
+                    text: ${{ steps.announcement.outputs.text }}
