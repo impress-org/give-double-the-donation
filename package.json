@@ -36,5 +36,26 @@
   },
   "volta": {
     "node": "20.9.0"
+  },
+  "changelogger": {
+    "versioning": "stellarwp",
+    "changesDir": "changelog",
+    "ordering": [
+      "type",
+      "content"
+    ],
+    "types": {
+      "feature": "Feature",
+      "enhancement": "Enhancement",
+      "tweak": "Tweak",
+      "fix": "Fix",
+      "security": "Security"
+    },
+    "files": [
+      {
+        "path": "readme.txt",
+        "strategy": "stellarwp-readme"
+      }
+    ]
   }
 }

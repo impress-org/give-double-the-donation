@@ -5,6 +5,7 @@
 /.github
 
 /tests
+/changelog
 /node_modules
 /assets/src
 /vendor/bin
@@ -12,6 +13,7 @@
 
 .travis.yml
 .editorconfig
+.puprc
 .babelrc
 .babelrc.json
 .jscrsrc

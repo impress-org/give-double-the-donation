@@ -1,0 +1,28 @@
+name: Release to WordPress.org
+
+on:
+    release:
+        types: [ released ]
+
+# One deploy at a time, shared with release.yml: both write to the same WordPress.org SVN repository.
+# A release this workflow deploys was published on GitHub's Releases page; one that release.yml
+# publishes never reaches this workflow, since it is published with a workflow's own token.
+# GitHub keeps one pending run per group and cancels an older pending run when a third arrives;
+# `queue: max` would keep them all, once actionlint accepts the key (rhysd/actionlint#654).
+concurrency:
+    group: deploy-wordpress-org
+    cancel-in-progress: false
+
+jobs:
+    build:
+        uses: impress-org/givewp-github-actions/.github/workflows/wp-org-release.yml@master
+        with:
+            wp_org_slug: give-double-the-donation
+            zip_name: give-double-the-donation
+            text_domain: give-double-the-donation
+        secrets:
+            SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+            SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+            SLACK_ANNOUNCEMENT_WEBHOOK: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
+        permissions:
+            contents: write
